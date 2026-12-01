@@ -1,0 +1,11 @@
+{
+  "name": "demo-flipper-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/export-unbounded-duration.test.mjs"
+  },
+  "devDependencies": {
+    "puppeteer-core": "24.2.1"
+  }
+}
