@@ -209,27 +209,45 @@
     }, ms);
   }
 
+  const MAX_EXPORT_FRAMES = 240;
+
+  function exportFrameCount(dur, step) {
+    let n = 0, t = 0;
+    while (n <= MAX_EXPORT_FRAMES) { n++; t += step; if (t >= dur) break; }
+    return n;
+  }
+
   document.getElementById('processBtn').addEventListener('click', () => {
     if (cropRect.w === 0) return showError("Please draw a crop box.");
-    const btn = document.getElementById('processBtn'); btn.disabled = true; processingActive = true; if (previewTimer) clearInterval(previewTimer); 
     const captureN = parseInt(document.getElementById('captureN').value);
+    const step = captureN / 30, dur = video.duration, src = video.currentSrc;
+    if (!Number.isFinite(step) || step <= 0) return showError("Capture (Nth Frame) must be a positive number.");
+    if (!Number.isFinite(dur) || dur <= 0) return showError("This video does not report a usable duration.");
+    if (exportFrameCount(dur, step) > MAX_EXPORT_FRAMES) return showError(`This export would need more than ${MAX_EXPORT_FRAMES} frames. Increase Capture (Nth Frame) or trim the video.`);
+    hideError();
+    const btn = document.getElementById('processBtn'); btn.disabled = true; processingActive = true; if (previewTimer) clearInterval(previewTimer); 
     const tW = previewCanvas.width, tH = previewCanvas.height, thresh = parseInt(document.getElementById('threshold').value);
     const scrollSpeed = parseInt(document.getElementById('scrollSpeed').value);
-    let frames = [], curTime = 0, step = captureN / 30, dur = video.duration;
+    let frames = [], curTime = 0, lastTime = -Infinity;
     
     const tmpCv = document.createElement('canvas'), tmpCtx = tmpCv.getContext('2d'); tmpCv.width=video.videoWidth; tmpCv.height=video.videoHeight;
     const procCv = document.createElement('canvas'), procCtx = procCv.getContext('2d'); procCv.width=tW; procCv.height=tH;
 
+    const stop = () => { video.removeEventListener('seeked', onProcSeek); btn.disabled=false; processingActive=false; };
     const onProcSeek = () => {
        try {
+        if (video.currentSrc !== src) { stop(); return showError("The video changed during export. Please try again."); }
+        const now = video.currentTime;
+        if (!(now > lastTime)) { video.removeEventListener('seeked', onProcSeek); return finish(frames, scrollSpeed); }
+        lastTime = now;
         tmpCtx.drawImage(video,0,0); procCtx.drawImage(tmpCv,cropRect.x,cropRect.y,cropRect.w,cropRect.h,0,0,tW,tH);
         let img = procCtx.getImageData(0,0,tW,tH), d = img.data;
         for(let i=0; i<d.length; i+=4) if(((d[i]+d[i+1]+d[i+2])/3) < thresh) d[i+3]=0;
         procCtx.putImageData(img,0,0); frames.push(procCv.toDataURL('image/webp', 0.85));
         statusEl.innerText = `Processing: ${Math.floor((curTime/dur)*100)}%`; curTime += step;
-        if (curTime >= dur) { video.removeEventListener('seeked', onProcSeek); finish(frames, scrollSpeed); } 
+        if (curTime >= dur || frames.length >= MAX_EXPORT_FRAMES) { video.removeEventListener('seeked', onProcSeek); finish(frames, scrollSpeed); } 
         else video.currentTime = curTime;
-      } catch(e) { showError("Error processing. Use Drag & Drop."); video.removeEventListener('seeked', onProcSeek); btn.disabled=false; processingActive=false; }
+      } catch(e) { showError("Error processing. Use Drag & Drop."); stop(); }
     };
     video.addEventListener('seeked', onProcSeek); video.currentTime = curTime;
   });
